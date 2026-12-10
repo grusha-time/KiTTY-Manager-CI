@@ -158,7 +158,15 @@ def run():
         download(base,job,'bundle',bundle,expected);env=env_for_child()
         env['GIT_CONFIG_NOSYSTEM']='1';env['GIT_CONFIG_GLOBAL']=os.devnull
         checkout(bundle,root,job,m,env,log);bundle.unlink()
-        sdk=capture(['dotnet','--version'],root,env);rc=125
+        # setup-dotnet installs 8.0 but hosted images also contain newer SDKs.
+        # Pin selection in the disposable parent (not in the project snapshot).
+        installed=capture(['dotnet','--list-sdks'],root,env).splitlines()
+        versions=[v.split()[0] for v in installed if re.fullmatch(r'8\.0\.\d+',v.split()[0])]
+        require(versions)
+        selected='8.0.428' if m['suite']=='Archive' else max(versions,key=lambda v:tuple(map(int,v.split('.'))))
+        require(selected in versions)
+        (work/'global.json').write_text(json.dumps({'sdk':{'version':selected,'rollForward':'disable'}}))
+        sdk=capture(['dotnet','--version'],root,env);require(sdk==selected);rc=125
         try:
             if m['suite']=='Archive': rc=archive(root,work,env,log,m,base,job)
             else:
