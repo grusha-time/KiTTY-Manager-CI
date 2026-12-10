@@ -1,0 +1,59 @@
+name: KiTTY Manager isolated CI transport
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Opaque local transport identifier
+        type: string
+        required: true
+      input_sha256:
+        description: SHA-256 of exact input
+        type: string
+        required: true
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  transfer-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - name: Synthetic transport check
+        shell: pwsh
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          INPUT_SHA256: ${{ inputs.input_sha256 }}
+          BRIDGE_ENDPOINT: ${{ secrets.CI_BRIDGE_ENDPOINT }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          try {
+            if ($env:JOB_ID -cnotmatch '^[0-9a-f]{32}$' -or $env:INPUT_SHA256 -cnotmatch '^[0-9a-f]{64}$') { throw 'invalid input' }
+            $base = $env:BRIDGE_ENDPOINT.TrimEnd('/') + '/' + $env:JOB_ID
+            function Get-BridgeToken {
+              $aud = [Uri]::EscapeDataString('public-ci:' + $env:JOB_ID)
+              $uri = $env:ACTIONS_ID_TOKEN_REQUEST_URL + '&audience=' + $aud
+              (Invoke-RestMethod -Uri $uri -Headers @{ Authorization = 'Bearer ' + $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN } -TimeoutSec 15).value
+            }
+            $token = Get-BridgeToken
+            $inputFile = Join-Path $env:RUNNER_TEMP 'ci-bridge-input.bin'
+            $outFile = Join-Path $env:RUNNER_TEMP 'ci-bridge-output.bin'
+            $ok = $false
+            for ($i=0; $i -lt 12; $i++) {
+              try {
+                Invoke-WebRequest -Uri ($base + '/bundle') -Headers @{ Authorization = 'Bearer ' + $token } -OutFile $inputFile -TimeoutSec 15
+                $ok = $true; break
+              } catch { Start-Sleep -Seconds 5 }
+            }
+            if (-not $ok) { throw 'transfer failed' }
+            $hash = (Get-FileHash -Algorithm SHA256 $inputFile).Hash.ToLowerInvariant()
+            if ($hash -cne $env:INPUT_SHA256) { throw 'input digest mismatch' }
+            [IO.File]::WriteAllText($outFile, $hash + "`n", [Text.UTF8Encoding]::new($false))
+            $outHash = (Get-FileHash -Algorithm SHA256 $outFile).Hash.ToLowerInvariant()
+            $token = Get-BridgeToken
+            $null = Invoke-WebRequest -Method Post -Uri ($base + '/result') -Headers @{ Authorization = 'Bearer ' + $token; 'X-Content-SHA256' = $outHash } -InFile $outFile -ContentType 'application/octet-stream' -TimeoutSec 30
+            Remove-Item $inputFile,$outFile -Force
+            Write-Host 'Transport PASS'
+          } catch {
+            Write-Host 'Transport FAIL'
+            exit 1
+          }
