@@ -19,7 +19,19 @@ LIMIT = 256 * 1024**2
 HEX = re.compile(r'[0-9a-f]{64}')
 SHA = re.compile(r'[0-9a-f]{40}')
 SELECTORS = re.compile(r'[A-Za-z0-9_]+(?:,[A-Za-z0-9_]+)*')
-SUITES = {'Gui':16,'ZipSmoke':8,'Clients':12,'Focused':16,'Archive':20}
+SUITES = ('Gui','ZipSmoke','Clients','Focused','Archive')
+DEFAULT_TIMEOUT_MINUTES = 20
+MAX_TIMEOUT_MINUTES = 90
+JOB_MARGIN_MINUTES = 15
+
+
+def suite_timeout(value):
+    require(type(value) is int and 1 <= value <= MAX_TIMEOUT_MINUTES)
+    return value
+
+
+def job_timeout(value):
+    return suite_timeout(value) + JOB_MARGIN_MINUTES
 
 
 def require(ok):
@@ -64,11 +76,12 @@ def upload(base,job,path):
 
 def env_for_child():
     # No transport/OIDC credentials or runner command-file paths in test process environment.
-    return {k:v for k,v in os.environ.items() if not k.startswith(('ACTIONS_','GITHUB_','BRIDGE_')) and k not in ('GH_TOKEN','GITHUB_TOKEN','JOB_ID','INPUT_SHA256','RUNNER_KIND','SYSTEM_ACCESSTOKEN')}
+    return {k:v for k,v in os.environ.items() if not k.startswith(('ACTIONS_','GITHUB_','BRIDGE_')) and k not in ('GH_TOKEN','GITHUB_TOKEN','JOB_ID','INPUT_SHA256','RUNNER_KIND','JOB_TIMEOUT_MINUTES','SYSTEM_ACCESSTOKEN')}
 
 
 def validate_manifest(m,kind):
-    require(isinstance(m,dict) and set(m)=={'snapshot_sha','suite','gui_filter','selftest_filter','runtime_sha256','keep_zip'})
+    require(isinstance(m,dict) and set(m)=={'snapshot_sha','suite','gui_filter','selftest_filter','runtime_sha256','keep_zip','timeout_minutes'})
+    suite_timeout(m['timeout_minutes'])
     require(SHA.fullmatch(m['snapshot_sha']) and m['suite'] in SUITES and (kind=='linux')==(m['suite']=='Archive'))
     for key in ('gui_filter','selftest_filter'):
         v=m[key];require(isinstance(v,str) and (not v or len(v)<=512 and SELECTORS.fullmatch(v) and len(v.split(','))==len(set(v.split(',')))))
@@ -124,7 +137,7 @@ def archive(root,work,env,log,m,base,job):
     (root/'global.json').write_text('{"sdk":{"version":"8.0.428","rollForward":"disable"}}\n')
     sdk.symlink_to(Path(shutil.which('dotnet')).resolve().parent,target_is_directory=True)
     require(capture([str(sdk/'dotnet'),'--version'],root,env)=='8.0.428')
-    return call(['bash','scripts/verify-release-archive.sh',str(work/'archive-evidence')],root,env,log,14*60)
+    return call(['bash','scripts/verify-release-archive.sh',str(work/'archive-evidence')],root,env,log,suite_timeout(m['timeout_minutes'])*60)
 
 
 def evidence_files(root,work,m):
@@ -155,6 +168,7 @@ def run():
     with tempfile.TemporaryDirectory(prefix='isolated-ci-',dir=os.environ['RUNNER_TEMP']) as tmp:
         work=Path(tmp);root=work/'snapshot';bundle=work/'input.bundle';manifest=work/'manifest.json';log=work/'verification.log';log.touch()
         download(base,job,'manifest',manifest,limit=16384);m=json.loads(manifest.read_text());validate_manifest(m,kind)
+        require(os.environ['JOB_TIMEOUT_MINUTES']==str(job_timeout(m['timeout_minutes'])))
         download(base,job,'bundle',bundle,expected);env=env_for_child()
         env['GIT_CONFIG_NOSYSTEM']='1';env['GIT_CONFIG_GLOBAL']=os.devnull
         checkout(bundle,root,job,m,env,log);bundle.unlink()
@@ -171,7 +185,7 @@ def run():
             if m['suite']=='Archive': rc=archive(root,work,env,log,m,base,job)
             else:
                 env.update(KITTY_CI_GUI_FILTER=m['gui_filter'],KITTY_CI_SELFTEST_FILTER=m['selftest_filter'])
-                rc=call(['pwsh','-NoProfile','-NonInteractive','-File','scripts/run-windows-ci.ps1','-Suite',m['suite'],'-TimeoutMinutes',str(SUITES[m['suite']])],root,env,log,SUITES[m['suite']]*60+30)
+                rc=call(['pwsh','-NoProfile','-NonInteractive','-File','scripts/run-windows-ci.ps1','-Suite',m['suite'],'-TimeoutMinutes',str(m['timeout_minutes'])],root,env,log,suite_timeout(m['timeout_minutes'])*60+30)
         except Exception: rc=125
         package=work/'evidence.zip';entries=[];total=0
         with zipfile.ZipFile(package,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=1) as z:

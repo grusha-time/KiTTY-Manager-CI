@@ -10,6 +10,10 @@ on:
         description: SHA-256 of exact input
         type: string
         required: true
+      job_timeout_minutes:
+        description: Bounded job duration including setup and evidence return
+        type: number
+        required: true
       kind:
         description: Hosted runner family
         type: choice
@@ -22,7 +26,7 @@ jobs:
   verify:
     name: Isolated verification
     runs-on: ${{ inputs.kind == 'linux' && 'ubuntu-24.04' || 'windows-latest' }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.job_timeout_minutes }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,4 +44,5 @@ jobs:
           INPUT_SHA256: ${{ inputs.input_sha256 }}
           BRIDGE_ENDPOINT: ${{ secrets.CI_BRIDGE_ENDPOINT }}
           RUNNER_KIND: ${{ inputs.kind }}
+          JOB_TIMEOUT_MINUTES: ${{ inputs.job_timeout_minutes }}
         run: python -I .github/ci/runner.py
