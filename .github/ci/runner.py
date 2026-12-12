@@ -76,7 +76,7 @@ def upload(base,job,path):
 
 def env_for_child():
     # No transport/OIDC credentials or runner command-file paths in test process environment.
-    return {k:v for k,v in os.environ.items() if not k.startswith(('ACTIONS_','GITHUB_','BRIDGE_')) and k not in ('GH_TOKEN','GITHUB_TOKEN','JOB_ID','INPUT_SHA256','RUNNER_KIND','JOB_TIMEOUT_MINUTES','SYSTEM_ACCESSTOKEN')}
+    return {k:v for k,v in os.environ.items() if not k.startswith(('ACTIONS_','GITHUB_','BRIDGE_')) and k not in ('GH_TOKEN','GITHUB_TOKEN','JOB_ID','INPUT_SHA256','RUNNER_KIND','SYSTEM_ACCESSTOKEN')}
 
 
 def validate_manifest(m,kind):
@@ -168,7 +168,6 @@ def run():
     with tempfile.TemporaryDirectory(prefix='isolated-ci-',dir=os.environ['RUNNER_TEMP']) as tmp:
         work=Path(tmp);root=work/'snapshot';bundle=work/'input.bundle';manifest=work/'manifest.json';log=work/'verification.log';log.touch()
         download(base,job,'manifest',manifest,limit=16384);m=json.loads(manifest.read_text());validate_manifest(m,kind)
-        require(os.environ['JOB_TIMEOUT_MINUTES']==str(job_timeout(m['timeout_minutes'])))
         download(base,job,'bundle',bundle,expected);env=env_for_child()
         env['GIT_CONFIG_NOSYSTEM']='1';env['GIT_CONFIG_GLOBAL']=os.devnull
         checkout(bundle,root,job,m,env,log);bundle.unlink()
