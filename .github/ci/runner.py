@@ -19,7 +19,7 @@ LIMIT = 256 * 1024**2
 HEX = re.compile(r'[0-9a-f]{64}')
 SHA = re.compile(r'[0-9a-f]{40}')
 SELECTORS = re.compile(r'[A-Za-z0-9_]+(?:,[A-Za-z0-9_]+)*')
-SUITES = ('Gui','ZipSmoke','Clients','Focused','Archive')
+SUITES = ('Gui','Visual','ZipSmoke','Clients','Focused','Archive')
 DEFAULT_TIMEOUT_MINUTES = 20
 MAX_TIMEOUT_MINUTES = 90
 JOB_MARGIN_MINUTES = 15
@@ -153,7 +153,7 @@ def evidence_files(root,work,m):
         return
     # Keep actual assertions, reports, screenshots and phase logs; never build trees or binaries.
     artifacts=root/'artifacts'
-    for sub in ('ci-logs','gui','gui-focused','gui-zip-smoke','clients','stage2-dialogs','stage3-dialogs','focused-stage2-dialogs','focused-stage3-dialogs','app-logs'):
+    for sub in ('ci-logs','gui','visual','gui-focused','gui-zip-smoke','clients','stage2-dialogs','stage3-dialogs','focused-stage2-dialogs','focused-stage3-dialogs','app-logs'):
         d=artifacts/sub
         if not d.exists():continue
         for p in sorted(d.rglob('*')):
